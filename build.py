@@ -23,6 +23,7 @@ page = (here / "template.html").read_text()
 for tag, text in (("<!--KATEX-->\n", library),
                   ("//KERNEL\n", (here / "kernel.js").read_text()),
                   ("//RENDER\n", (here / "render.js").read_text()),
+                  ("//FLUX\n", (here / "flux.js").read_text()),
                   ("//STATE\n", (here / "states" / "hex128.js").read_text())):
     assert tag in page, tag
     page = page.replace(tag, text)

@@ -27,6 +27,7 @@ This implementation uses a harmonic repulsion between particles and no thermal n
 | `kernel.js` | simulation (field and particles) |
 | `render.js` | drawing, with WebGL2 and without it |
 | `qr_code.png` | QR code of the live page, for slides |
+| `flux.js` | advanced view: chemical potential and flux |
 | `states/` | stored ordered-droplet state and the script that packs it |
 | `build.py` | builds `index.html`: `python3 build.py` |
 | `vendor/katex/` | equation typesetting library (MIT licence) |

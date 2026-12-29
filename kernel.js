@@ -145,10 +145,27 @@ function createSim(opts) {
     }
   }
 
+  /* running sum of mu, for its time average (only while the advanced view is open) */
+  function accumulate() {
+    const s = sim.muSum;
+    for (let j = 1; j <= L; j++) for (let i = 1, c = j * W + 1; i <= L; i++, c++) s[c] += mu[c];
+    sim.muCount++;
+  }
+  sim.average = function (on) { sim.muSum = on ? new Float64Array(W * W) : null; sim.muCount = 0; };
+  sim.muSnapshot = function () {
+    const now = new Float32Array(L * L), avg = new Float32Array(L * L), n = Math.max(1, sim.muCount);
+    for (let j = 0; j < L; j++) for (let i = 0; i < L; i++) {
+      const c = (j + 1) * W + i + 1;
+      now[j * L + i] = mu[c]; avg[j * L + i] = sim.muSum ? sim.muSum[c] / n : 0;
+    }
+    return { mu: now, muAvg: avg, avgTime: sim.muCount * sim.dt * Dr };
+  };
+
   sim.step = function (count) {
     for (let k = 0; k < count && !sim.unstable; k++) {
       chemicalPotential();
       if (P.sigma > 0) coupling(); else { fx.fill(0); fy.fill(0); }
+      if (sim.muSum) accumulate();
       evolveField();
       repulsion();
       move();
