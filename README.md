@@ -4,7 +4,7 @@ Interactive simulation in the browser of active Brownian particles in a phase-se
 
 Javier Díaz, Universitat de Barcelona.
 
-Live page: https://javierd92.github.io/active-emulsion/
+Live page: https://javierd92.github.io/active_emulsion-interactive/
 
 ## Use
 
