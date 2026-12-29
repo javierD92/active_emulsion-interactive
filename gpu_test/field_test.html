@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Field stencil timing</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;margin:24px}pre{font-size:14px}</style></head>
+<body><h1>Cahn-Hilliard field update: processor and graphics card</h1><pre id="out">running…</pre>
+<script type="module">
+/* Times only the field part of one step (chemical potential + Model B update), no particles.
+   Same stencil and parameters as kernel.js. */
+const out = document.getElementById("out"); let text = "";
+const log = s => { text += s + "\n"; out.textContent = text; };
+const tau = 0.35, u = 0.5, kappa = 1, h = 0.064;
+
+function init(L) { let s = 1; const a = new Float32Array(L * L);
+  for (let i = 0; i < a.length; i++) { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; a[i] = (s / 4294967296 - 0.5) * 0.1; }
+  return a; }
+
+function cpu(L, psi0, steps) {
+  const W = L + 2, psi = new Float32Array(W * W), mu = new Float32Array(W * W), a = 1 / 6, b = 1 / 12;
+  for (let j = 0; j < L; j++) psi.set(psi0.subarray(j * L, (j + 1) * L), (j + 1) * W + 1);
+  const halo = f => { for (let j = 1; j <= L; j++) { const r = j * W; f[r] = f[r + L]; f[r + L + 1] = f[r + 1]; }
+    f.copyWithin(0, L * W, L * W + W); f.copyWithin((L + 1) * W, W, 2 * W); };
+  const lap = (f, c) => a * (f[c+1] + f[c-1] + f[c+W] + f[c-W]) + b * (f[c+W+1] + f[c+W-1] + f[c-W+1] + f[c-W-1]) - f[c];
+  const t0 = performance.now();
+  for (let s = 0; s < steps; s++) {
+    halo(psi);
+    for (let j = 1; j <= L; j++) for (let i = 1, c = j * W + 1; i <= L; i++, c++) { const p = psi[c]; mu[c] = -tau * p + u * p * p * p - kappa * lap(psi, c); }
+    halo(mu);
+    for (let j = 1; j <= L; j++) for (let i = 1, c = j * W + 1; i <= L; i++, c++) psi[c] += h * lap(mu, c);
+  }
+  const sec = (performance.now() - t0) / 1000, res = new Float32Array(L * L);
+  for (let j = 0; j < L; j++) res.set(psi.subarray((j + 1) * W + 1, (j + 1) * W + 1 + L), j * L);
+  return { sec, res };
+}
+
+const shader = L => `
+@group(0) @binding(0) var<storage, read_write> psi : array<f32>;
+@group(0) @binding(1) var<storage, read_write> mu : array<f32>;
+const L = ${L}u;
+fn id(i:u32, j:u32) -> u32 { return (j % L) * L + (i % L); }
+fn lapPsi(i:u32, j:u32) -> f32 {
+  let l = i + L - 1u; let r = i + 1u; let d = j + L - 1u; let t = j + 1u;
+  return (psi[id(r,j)] + psi[id(l,j)] + psi[id(i,t)] + psi[id(i,d)]) / 6.0
+       + (psi[id(r,t)] + psi[id(l,t)] + psi[id(r,d)] + psi[id(l,d)]) / 12.0 - psi[id(i,j)];
+}
+fn lapMu(i:u32, j:u32) -> f32 {
+  let l = i + L - 1u; let r = i + 1u; let d = j + L - 1u; let t = j + 1u;
+  return (mu[id(r,j)] + mu[id(l,j)] + mu[id(i,t)] + mu[id(i,d)]) / 6.0
+       + (mu[id(r,t)] + mu[id(l,t)] + mu[id(r,d)] + mu[id(l,d)]) / 12.0 - mu[id(i,j)];
+}
+@compute @workgroup_size(8,8) fn potential(@builtin(global_invocation_id) g:vec3<u32>) {
+  let c = id(g.x, g.y); let p = psi[c];
+  mu[c] = -${tau} * p + ${u} * p * p * p - ${kappa}.0 * lapPsi(g.x, g.y);
+}
+@compute @workgroup_size(8,8) fn update(@builtin(global_invocation_id) g:vec3<u32>) {
+  let c = id(g.x, g.y); psi[c] = psi[c] + ${h} * lapMu(g.x, g.y);
+}`;
+
+async function gpu(device, L, psi0, steps) {
+  const size = L * L * 4, S = GPUBufferUsage;
+  const psi = device.createBuffer({ size, usage: S.STORAGE | S.COPY_DST | S.COPY_SRC });
+  const mu = device.createBuffer({ size, usage: S.STORAGE });
+  const read = device.createBuffer({ size, usage: S.MAP_READ | S.COPY_DST });
+  const layout = device.createBindGroupLayout({ entries: [0, 1].map(b => ({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: "storage" } })) });
+  const module = device.createShaderModule({ code: shader(L) });
+  const pl = device.createPipelineLayout({ bindGroupLayouts: [layout] });
+  const [p1, p2] = ["potential", "update"].map(entryPoint => device.createComputePipeline({ layout: pl, compute: { module, entryPoint } }));
+  const bind = device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: psi } }, { binding: 1, resource: { buffer: mu } }] });
+  const run = n => { const enc = device.createCommandEncoder(), pass = enc.beginComputePass(); pass.setBindGroup(0, bind);
+    for (let s = 0; s < n; s++) { pass.setPipeline(p1); pass.dispatchWorkgroups(L / 8, L / 8); pass.setPipeline(p2); pass.dispatchWorkgroups(L / 8, L / 8); }
+    pass.end(); device.queue.submit([enc.finish()]); };
+  run(10); await device.queue.onSubmittedWorkDone();                 /* warm up */
+  device.queue.writeBuffer(psi, 0, psi0);
+  const t0 = performance.now();
+  for (let done = 0; done < steps; done += 100) { run(100); await device.queue.onSubmittedWorkDone(); }
+  const sec = (performance.now() - t0) / 1000;
+  const enc = device.createCommandEncoder(); enc.copyBufferToBuffer(psi, 0, read, 0, size); device.queue.submit([enc.finish()]);
+  await read.mapAsync(GPUMapMode.READ);
+  return { sec, res: new Float32Array(read.getMappedRange().slice(0)) };
+}
+
+try {
+  const adapter = navigator.gpu && await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  if (!adapter) throw new Error("this browser offers no WebGPU adapter");
+  const i = adapter.info || {};
+  log(`adapter: ${i.vendor} ${i.architecture} ${i.description || ""}`);
+  const device = await adapter.requestDevice();
+  log("grid    steps   processor steps/s   graphics card steps/s   max difference");
+  for (const L of [128, 256, 512]) {
+    const steps = 2000, psi0 = init(L), c = cpu(L, psi0, steps), g = await gpu(device, L, psi0, steps);
+    let d = 0; for (let k = 0; k < L * L; k++) d = Math.max(d, Math.abs(c.res[k] - g.res[k]));
+    log(`${String(L).padEnd(8)}${String(steps).padEnd(8)}${(steps / c.sec).toFixed(0).padEnd(20)}${(steps / g.sec).toFixed(0).padEnd(24)}${d.toExponential(1)}`);
+  }
+  log("DONE");
+} catch (e) { log("ERROR: " + e.message + "\nDONE"); }
+</script></body></html>

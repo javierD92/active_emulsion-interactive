@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Active emulsion simulator</title>
+<meta name="claude:search" content="Live browser simulation of self-propelled particles in two liquids that demix. Sliders set particle activity, concentration, mixture composition and wetting strength while droplets, particles and domain size are animated.">
+<!--KATEX-->
+<style>
+/* tokens; layout: simulation canvas beside a control column, chart and model below */
+:root{--bg:#f3f5f6;--panel:#ffffff;--ink:#18222b;--muted:#5b6873;--line:#d5dce1;--accent:#b3242b;--data:#1668a8;
+  --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11161a;--panel:#1a2127;--ink:#e6ebef;--muted:#98a6b1;--line:#2e3942;--accent:#f0676b;--data:#62aee8;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11161a;--panel:#1a2127;--ink:#e6ebef;--muted:#98a6b1;--line:#2e3942;--accent:#f0676b;--data:#62aee8;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--font)}
+main{max-width:1280px;margin:0 auto;padding:20px 16px 48px;display:grid;gap:16px}
+h1{font-size:1.45rem;margin:0;line-height:1.25}
+h2{font-size:1rem;margin:0 0 8px}
+p{margin:6px 0;max-width:70ch}
+a{color:var(--data)}
+.sub{color:var(--muted)}
+.by{margin:4px 0 0;font-weight:600}
+.top{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:16px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0}
+.stage{background:#0a0f1c;border-radius:14px;padding:12px;color:#c9d4e3;min-width:0;box-shadow:0 10px 30px rgb(4 10 24 / .28)}
+#view{width:100%;max-width:max(320px,calc(100vh - 130px));margin:0 auto;aspect-ratio:1;display:block;border-radius:8px}
+.stage .hint{color:#8d9bb0}
+.stage select{background:#141c2e;color:#c9d4e3;border-color:#2b3752}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin-top:6px;font-size:.82rem;color:#8d9bb0}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px;border:1px solid #47546f}
+.legend label{margin-left:auto}
+.readout{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:8px;font-variant-numeric:tabular-nums}
+.ctl{margin-bottom:12px}
+.ctl label{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.ctl output{font-variant-numeric:tabular-nums;font-weight:600}
+input[type=range]{width:100%;accent-color:var(--accent);margin:4px 0 0}
+.hint{color:var(--muted);font-size:.82rem;line-height:1.35}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+button,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 11px;cursor:pointer}
+button:hover{border-color:var(--muted)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+:focus-visible{outline:2px solid var(--data);outline-offset:2px}
+#scene{font-size:.86rem;color:var(--muted);min-height:2.7em;margin:-4px 0 12px}
+#presets button.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#chart{width:100%;height:260px;display:block}
+.plot{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px;align-items:center}
+.xlab{grid-column:2;text-align:center}
+#warn{color:var(--accent);font-weight:600}
+.eq{overflow-x:auto;overflow-y:hidden}
+@media (max-width:760px){.top{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Self-propelled particles in a demixing liquid</h1>
+  <p class="by">Javier Díaz · Universitat de Barcelona</p>
+  <p class="sub">Two liquids separate while swimming particles stir them. Pick a scenario, then move the sliders while it runs.</p>
+</header>
+
+<div class="top">
+  <section class="stage">
+    <canvas id="view" width="900" height="900" aria-label="Composition field and particles"></canvas>
+    <div class="readout">
+      <span><span data-tex="t D_r"></span> = <output id="ot">0</output></span>
+      <span><span data-tex="R/\sigma"></span> = <output id="oR">–</output></span>
+      <span><span data-tex="N_p"></span> = <output id="oN">0</output></span>
+      <span class="hint" id="orate"></span>
+    </div>
+    <div class="legend">
+      <span><i id="swa"></i>liquid the particles prefer</span>
+      <span><i id="swb"></i>other liquid</span>
+      <span><i id="swc"></i>swimming direction</span>
+      <label>Colours <select id="pal"><option value="ocean">Ocean</option><option value="ember">Ember</option><option value="paper">White and gray</option></select></label>
+    </div>
+    <div id="warn" role="alert"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Scenarios</h2>
+    <div class="row" id="presets"></div>
+    <div id="scene"></div>
+
+    <div class="row">
+      <button id="run" class="primary">Pause</button>
+      <button id="restart">Restart</button>
+      <label><input type="checkbox" id="show" checked> Particles</label>
+    </div>
+
+    <div class="ctl">
+      <label for="pe"><span>Activity, <span data-tex="\mathrm{Pe}"></span></span><output id="ope"></output></label>
+      <input type="range" id="pe" min="0" max="1000" step="1">
+      <div class="hint">How fast the particles swim compared with how fast they turn.</div>
+    </div>
+
+    <div class="ctl">
+      <label for="phi"><span>Particle concentration, <span data-tex="\phi_p"></span></span><output id="ophi"></output></label>
+      <input type="range" id="phi" min="0" max="0.4" step="0.01">
+      <div class="hint">Fraction of the area covered by particles.</div>
+    </div>
+
+    <div class="ctl">
+      <label for="psi"><span>Mixture composition, <span data-tex="\bar\psi"></span></span><output id="opsi"></output></label>
+      <input type="range" id="psi" min="-0.4" max="0.4" step="0.02">
+      <div class="hint">Above zero there is more of the liquid the particles prefer. Restart to begin afresh at a new value.</div>
+    </div>
+
+    <div class="ctl">
+      <label for="cpl"><span>Wetting strength, <span data-tex="c"></span></span><output id="ocpl"></output></label>
+      <input type="range" id="cpl" min="0.25" max="2" step="0.05">
+      <div class="hint">How strongly each particle holds on to its preferred liquid.</div>
+    </div>
+
+    <div class="row">
+      <label>Initial state <select id="init"><option value="quench">mixed</option><option value="flat">already separated</option></select></label>
+      <label>System size <select id="size">
+        <option value="64">64 × 64 (fastest)</option><option value="96">96 × 96</option><option value="128">128 × 128</option>
+        <option value="192">192 × 192</option><option value="256">256 × 256</option><option value="384">384 × 384</option>
+        <option value="512">512 × 512 (slowest)</option></select></label>
+    </div>
+    <div class="hint">Grid points per side. One particle is 3.4 grid points across.</div>
+  </section>
+</div>
+
+<section class="panel">
+  <h2>Domain size over time</h2>
+  <div class="plot">
+    <div data-tex="R/\sigma"></div>
+    <canvas id="chart" role="img" aria-label="Domain size against time on logarithmic axes"></canvas>
+    <div class="xlab" data-tex="t D_r"></div>
+  </div>
+  <div class="hint">Typical domain size in particle diameters. Points: this run. Dashed line: slope <span data-tex="t^{1/3}"></span>. Vertical lines: a parameter was changed.</div>
+</section>
+
+<section class="panel">
+  <h2>Model</h2>
+  <p>The composition <span data-tex="\psi=\phi_A-\phi_B"></span> follows Cahn–Hilliard dynamics with the free energy</p>
+  <div class="eq" data-tex="F_{\rm BM}=\int d\mathbf r\left[-\frac{\tau}{2}\psi^2+\frac{u}{4}\psi^4+\frac{\kappa}{2}|\nabla\psi|^2\right]" data-block></div>
+  <p>and each particle interacts with the field through a short-ranged weight <span data-tex="\psi_c"></span> of radius <span data-tex="\sigma/2"></span></p>
+  <div class="eq" data-tex="F_{\rm cpl}=\sum_{i=1}^{N_p} c\int d\mathbf r\,\psi_c(|\mathbf r-\mathbf r_i|)\left[\psi(\mathbf r)-\psi_0\right]^2" data-block></div>
+  <p>The field and the particle positions and orientations then obey</p>
+  <div class="eq" data-tex="\begin{gathered}\partial_t\psi=M\nabla^2\frac{\delta (F_{\rm BM}+F_{\rm cpl})}{\delta\psi}\\ \dot{\mathbf r}_i=v_a\hat{\mathbf n}_i+\gamma_t^{-1}\left(\mathbf f_i^{\rm cpl}+\mathbf f_i^{pp}\right)+\sqrt{2D_t}\,\boldsymbol\xi_i\\ \dot\varphi_i=\sqrt{2D_r}\,\eta_i\end{gathered}" data-block></div>
+  <p>Here <span data-tex="\sigma"></span> is the particle diameter (3.4 grid cells), <span data-tex="\psi_0=\sqrt{\tau/u}"></span>, <span data-tex="\tau=0.35"></span>, <span data-tex="u=0.5"></span>, <span data-tex="\kappa=M=1"></span>. The domain size is <span data-tex="R=2L_xL_y/N_{\times}"></span>, with <span data-tex="N_{\times}"></span> the number of sign changes of <span data-tex="\psi-\bar\psi"></span> between neighbouring grid points.</p>
+  <h2>Reference</h2>
+  <p>The model is that of J. Díaz and I. Pagonabarraga, <a href="https://doi.org/10.1103/PhysRevLett.134.098301" target="_blank" rel="noopener">Phys. Rev. Lett. <b>134</b>, 098301 (2025)</a>. This page uses a harmonic repulsion between particles and no thermal noise in the field, so its runs differ in detail from the published ones.</p>
+</section>
+</main>
+
+<script id="kernel" type="text/plain">
+//KERNEL
+</script>
+
+<script id="worker" type="text/plain">
+let sim = null, running = true, lastR = 0, rate = 0, mark = 0, steps0 = 0, clock = 0;
+function send() {
+  const n = sim.Np;
+  const psi = sim.psi.slice(), x = sim.x.slice(0, n), y = sim.y.slice(0, n), a = sim.ang.slice(0, n);
+  postMessage({ psi, x, y, a, n, L: sim.L, t: sim.t, R: sim.domainSize() / sim.diam, rate,
+                unstable: sim.unstable, psiEq: sim.psiEq }, [psi.buffer, x.buffer, y.buffer, a.buffer]);
+}
+function loop() {
+  if (!sim) return;
+  if (running && !sim.unstable) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < 30 && !sim.unstable) sim.step(5);
+    const now = performance.now();
+    if (now - clock > 1000) { rate = (sim.steps - steps0) * 1000 / (now - clock); clock = now; steps0 = sim.steps; }
+    send();
+  }
+  setTimeout(loop, running && !sim.unstable ? 0 : 100);
+}
+onmessage = e => {
+  const m = e.data;
+  if (m.type === "new") {
+    const first = !sim;
+    sim = createSim(m.params); steps0 = 0; clock = performance.now();
+    send(); if (first) loop();
+  } else if (m.type === "run") { running = m.on; clock = performance.now(); steps0 = sim.steps; }
+  else if (m.type === "set") {
+    if (m.key === "Pe") sim.setPe(m.value);
+    else if (m.key === "phip") sim.setPhi(m.value);
+    else if (m.key === "psimean") sim.setPsiMean(m.value);
+    else sim.P[m.key] = m.value;
+    send();
+  }
+};
+</script>
+
+<script>
+//RENDER
+</script>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+for (const el of document.querySelectorAll("[data-tex]")) {
+  if (window.katex) katex.render(el.dataset.tex, el, { displayMode: el.hasAttribute("data-block"), throwOnError: false });
+  else el.textContent = el.dataset.tex;
+}
+
+const state = { Pe: 13, phip: 0.2, psimean: 0, sigma: 1, init: "quench", L: 128 };
+const worker = new Worker(URL.createObjectURL(new Blob(
+  [$("kernel").textContent, $("worker").textContent], { type: "text/javascript" })));
+
+/* slider position <-> Pe: logarithmic above 1, linear below */
+const peOfPos = s => s < 100 ? s / 100 : Math.pow(10, (s - 100) / 450);
+const posOfPe = p => p < 1 ? p * 100 : 100 + 450 * Math.log10(p);
+
+let history = [], marks = [], frame = null, running = true, seed = 1;
+
+function labels() {
+  $("ope").textContent = state.Pe.toFixed(state.Pe < 10 ? 1 : 0);
+  $("ophi").textContent = state.phip.toFixed(2);
+  $("opsi").textContent = state.psimean.toFixed(2);
+  $("ocpl").textContent = state.sigma.toFixed(2);
+}
+function controls() {
+  $("pe").value = Math.round(posOfPe(state.Pe)); $("phi").value = state.phip;
+  $("psi").value = state.psimean; $("cpl").value = state.sigma;
+  $("init").value = state.init; $("size").value = state.L;
+  labels();
+}
+function restart() {
+  history = []; marks = []; $("warn").textContent = renderer ? "" : "This browser cannot draw the animation.";
+  worker.postMessage({ type: "new", params: Object.assign({ seed: seed++ }, state) });
+  setRunning(true); controls();
+}
+function setRunning(on) {
+  running = on; $("run").textContent = on ? "Pause" : "Run";
+  if (frame) worker.postMessage({ type: "run", on });
+}
+function set(key, value) {
+  state[key] = value; labels(); scene(-1);
+  if (frame && frame.t > 0 && marks[marks.length - 1] !== frame.t) marks.push(frame.t);
+  worker.postMessage({ type: "set", key, value });
+}
+$("pe").oninput = e => set("Pe", +peOfPos(+e.target.value).toPrecision(3));
+$("phi").oninput = e => set("phip", +e.target.value);
+$("psi").oninput = e => set("psimean", +e.target.value);
+$("cpl").oninput = e => set("sigma", +e.target.value);
+$("init").onchange = e => { state.init = e.target.value; scene(-1); restart(); };
+$("size").onchange = e => { state.L = +e.target.value; restart(); };
+$("restart").onclick = restart;
+$("run").onclick = () => setRunning(!running);
+$("show").onchange = () => draw();
+/* scenarios: name, parameters, what to look for */
+const SCENES = [
+  ["Plain demixing", { Pe: 1, psimean: 0, init: "quench" }, "Slow swimmers. The two liquids separate and the domains keep growing."],
+  ["Arrested demixing", { Pe: 13, psimean: 0, init: "quench" }, "The particles push back against surface tension and domain growth slows down."],
+  ["Droplet emulsion", { Pe: 8, psimean: 0.2, init: "quench" }, "Droplets of similar size form in the liquid the particles prefer."],
+  ["Active stirring", { Pe: 40, psimean: 0, init: "quench" }, "Fast swimmers cross the interfaces, so domains keep breaking and reforming."],
+  ["Breaking an interface", { Pe: 30, psimean: 0, init: "flat" }, "The liquids start separated. The particles roughen the interfaces and break off droplets. Allow a few minutes."]
+];
+function scene(k) {
+  [...$("presets").children].forEach((b, i) => b.classList.toggle("on", i === k));
+  $("scene").textContent = k < 0 ? "" : SCENES[k][2];
+}
+SCENES.forEach(([name, values], k) => {
+  const b = document.createElement("button"); b.textContent = name;
+  b.onclick = () => { Object.assign(state, { phip: 0.2, sigma: 1 }, values); scene(k); restart(); };
+  $("presets").appendChild(b);
+});
+
+const view = $("view"), renderer = createRenderer(view);
+if (!renderer) $("warn").textContent = "This browser cannot draw the animation.";
+let pending = false;                     /* at most one drawing per display refresh */
+function draw() {
+  if (pending || !renderer) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; if (frame) renderer(frame, $("pal").value, $("show").checked); });
+}
+function swatches() {
+  const pal = PALETTES[$("pal").value], css = c => `rgb(${c.map(v => Math.round(255 * v)).join(" ")})`;
+  $("swa").style.background = css(pal.a); $("swb").style.background = css(pal.b); $("swc").style.background = css(pal.cap);
+}
+$("pal").onchange = () => { swatches(); draw(); };
+swatches();
+
+const chart = $("chart");
+function plot() {
+  const dpr = window.devicePixelRatio || 1, w = chart.clientWidth, h = chart.clientHeight;
+  chart.width = w * dpr; chart.height = h * dpr;
+  const g = chart.getContext("2d"); g.scale(dpr, dpr);
+  const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
+  const pts = history.filter(p => p[0] >= 0.1);
+  const tMax = Math.max(10, pts.length ? pts[pts.length - 1][0] * 1.3 : 10), tMin = 0.1;
+  const yMin = 0.5, yMax = state.L / 3.4 * 1.2;
+  const X = t => 34 + (w - 44) * Math.log(t / tMin) / Math.log(tMax / tMin);
+  const Y = r => h - 22 - (h - 30) * Math.log(r / yMin) / Math.log(yMax / yMin);
+  g.font = "12px system-ui, sans-serif"; g.lineWidth = 1;
+  g.strokeStyle = col("--line"); g.fillStyle = col("--muted");
+  g.textAlign = "center";
+  for (let t = tMin; t <= tMax * 1.001; t *= 10) {
+    g.beginPath(); g.moveTo(X(t), 8); g.lineTo(X(t), h - 22); g.stroke();
+    g.fillText(String(+t.toPrecision(1)), X(t), h - 6);
+  }
+  g.textAlign = "right";
+  for (const r of [1, 2, 5, 10, 20, 50, 100]) if (r < yMax) {
+    g.beginPath(); g.moveTo(34, Y(r)); g.lineTo(w - 10, Y(r)); g.stroke();
+    g.fillText(String(r), 28, Y(r) + 4);
+  }
+  g.strokeStyle = col("--muted"); g.setLineDash([5, 4]); g.beginPath();
+  g.moveTo(X(1), Y(1.5)); g.lineTo(X(Math.min(tMax, 100)), Y(1.5 * Math.cbrt(Math.min(tMax, 100)))); g.stroke();
+  g.setLineDash([]); g.strokeStyle = col("--accent");
+  for (const t of marks) if (t >= tMin) { g.beginPath(); g.moveTo(X(t), 8); g.lineTo(X(t), h - 22); g.stroke(); }
+  g.fillStyle = col("--data");
+  for (const [t, r] of pts) { g.beginPath(); g.arc(X(t), Y(r), 2.5, 0, 2 * Math.PI); g.fill(); }
+}
+
+worker.onmessage = e => {
+  const first = !frame;
+  frame = e.data;
+  if (first && !running) worker.postMessage({ type: "run", on: false });
+  const last = history[history.length - 1];
+  if (frame.t > 0 && (!last || frame.t > last[0] * 1.04)) history.push([frame.t, frame.R]);
+  $("ot").textContent = frame.t.toFixed(frame.t < 10 ? 2 : 1);
+  $("oR").textContent = frame.R.toFixed(2);
+  $("oN").textContent = frame.n;
+  $("orate").textContent = frame.rate ? Math.round(frame.rate) + " steps/s" : "";
+  if (frame.unstable) $("warn").textContent = "The time step became unstable for these parameters. Press Restart.";
+  draw(); plot();
+};
+worker.onerror = e => { $("warn").textContent = "Simulation error: " + e.message; };
+window.addEventListener("resize", () => { plot(); draw(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", plot);
+scene(1);
+restart();
+</script>
+</body>
+</html>
