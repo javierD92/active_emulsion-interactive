@@ -10,7 +10,7 @@ Live page: https://javierd92.github.io/active_emulsion-interactive/
 
 Open the live page, or download `index.html` and open it in a browser. It is a single file and needs no server and no network connection.
 
-Pick a scenario, then move the sliders (activity, particle concentration, mixture composition, wetting strength) while the simulation runs.
+Pick a scenario, then move the sliders (activity, particle concentration, mixture composition) while the simulation runs.
 
 ## Model
 
@@ -27,6 +27,7 @@ This implementation uses a harmonic repulsion between particles and no thermal n
 | `kernel.js` | simulation (field and particles) |
 | `render.js` | drawing, with WebGL2 and without it |
 | `qr_code.png` | QR code of the live page, for slides |
+| `states/` | stored ordered-droplet state and the script that packs it |
 | `build.py` | builds `index.html`: `python3 build.py` |
 | `vendor/katex/` | equation typesetting library (MIT licence) |
 | `gpu_test/field_test.html` | timing of the field update on the graphics card (WebGPU) |

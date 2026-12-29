@@ -22,7 +22,8 @@ library = ("<!-- KaTeX 0.16.9, MIT licence, https://katex.org -->\n<style>" + cs
 page = (here / "template.html").read_text()
 for tag, text in (("<!--KATEX-->\n", library),
                   ("//KERNEL\n", (here / "kernel.js").read_text()),
-                  ("//RENDER\n", (here / "render.js").read_text())):
+                  ("//RENDER\n", (here / "render.js").read_text()),
+                  ("//STATE\n", (here / "states" / "hex128.js").read_text())):
     assert tag in page, tag
     page = page.replace(tag, text)
 (here / "index.html").write_text(page)

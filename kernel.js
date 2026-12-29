@@ -201,8 +201,18 @@ function createSim(opts) {
     return n ? 2 * L * L / n : L;
   };
 
+  /* start from a stored field and particle set (same grid size) */
+  function load(state) {
+    for (let j = 0; j < L; j++) for (let i = 0; i < L; i++) psi[(j + 1) * W + i + 1] = state.psi[j * L + i];
+    sim.Np = state.particles.length / 3;
+    for (let p = 0; p < sim.Np; p++) {
+      x[p] = state.particles[3 * p]; y[p] = state.particles[3 * p + 1]; ang[p] = state.particles[3 * p + 2];
+    }
+  }
+
   sim.reset = function () {
     sim.t = 0; sim.steps = 0; sim.unstable = false; sim.Np = 0;
+    if (P.init === "saved") { load(P.saved); return; }
     let allowed = null;
     for (let j = 1; j <= L; j++) for (let i = 1; i <= L; i++) {
       const c = j * W + i;

@@ -1,9 +1,8 @@
 /* WebGL2 drawing of one simulation snapshot: smooth field and shaded particles.
    Grid point (i, j), i = 1..L, sits at the centre of screen cell i-1; j grows downwards. */
 const PALETTES = {
-  ocean: { name: "Ocean", a: [0.11, 0.47, 0.56], b: [0.035, 0.065, 0.16], edge: [0.45, 0.95, 0.87], body: [0.90, 0.95, 0.97], cap: [1.00, 0.55, 0.22], glow: 0.55, relief: 0.55, style: 0 },
-  ember: { name: "Ember", a: [0.96, 0.83, 0.62], b: [0.19, 0.07, 0.17], edge: [1.00, 0.52, 0.30], body: [0.22, 0.30, 0.55], cap: [0.55, 0.93, 0.95], glow: 0.45, relief: 0.45, style: 0 },
-  paper: { name: "White and gray", a: [1, 1, 1], b: [0.42, 0.42, 0.42], edge: [0.7, 0.7, 0.7], body: [0.17, 0.30, 0.62], cap: [0.80, 0.10, 0.10], glow: 0, relief: 0, style: 1 }
+  ocean: { name: "Ocean", a: [0.11, 0.47, 0.56], b: [0.035, 0.065, 0.16], edge: [0.45, 0.95, 0.87], body: [0.90, 0.95, 0.97], cap: [1.00, 0.55, 0.22], glow: 0.55, relief: 0.55 },
+  ember: { name: "Ember", a: [0.96, 0.83, 0.62], b: [0.19, 0.07, 0.17], edge: [1.00, 0.52, 0.30], body: [0.22, 0.30, 0.55], cap: [0.55, 0.93, 0.95], glow: 0.45, relief: 0.45 }
 };
 
 const FIELD_VS = `#version 300 es
@@ -52,18 +51,10 @@ void main(){
 const PART_FS = `#version 300 es
 precision highp float;
 in vec2 q; in vec2 dir;
-uniform vec3 body, cap; uniform int style; uniform float aa;
+uniform vec3 body, cap; uniform float aa;
 out vec4 o;
 void main(){
   float r = length(q);
-  if (style == 1) {              /* ring with an arrow */
-    float ring = smoothstep(2.0 * aa, 0.0, abs(r - 0.88) - 0.07);
-    float t = clamp(dot(q, dir), 0.0, 0.95);
-    float arrow = smoothstep(aa, -aa, length(q - dir * t) - 0.13);
-    vec3 c = mix(body, cap, arrow);
-    o = vec4(c, max(ring, arrow));
-    return;
-  }
   float disc = smoothstep(1.0 + aa, 1.0 - aa, r);
   float shadow = 0.38 * smoothstep(1.5, 0.75, length(q - vec2(0.22, 0.28)));
   vec3 n = vec3(q, sqrt(max(0.0, 1.0 - r * r)));
@@ -124,7 +115,7 @@ function createRenderer(canvas) {
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
     const radius = 1.7;
     gl.uniform1f(Q.u("L"), L); gl.uniform1f(Q.u("radius"), radius);
-    gl.uniform3fv(Q.u("body"), pal.body); gl.uniform3fv(Q.u("cap"), pal.cap); gl.uniform1i(Q.u("style"), pal.style);
+    gl.uniform3fv(Q.u("body"), pal.body); gl.uniform3fv(Q.u("cap"), pal.cap);
     gl.uniform1f(Q.u("aa"), L / (size * radius));
     for (let sx = -1; sx <= 1; sx++) for (let sy = -1; sy <= 1; sy++) {   /* periodic images */
       gl.uniform2f(Q.u("shift"), sx, sy);
@@ -150,18 +141,12 @@ function createRenderer2D(canvas) {
     for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
       const qx = (i + 0.5 - S / 2) / r, qy = (j + 0.5 - S / 2) / r, rr = Math.hypot(qx, qy), k = 4 * (j * S + i);
       let col, alpha;
-      if (pal.style === 1) {                       /* ring with an arrow */
-        const ring = step(2 * aa, 0, Math.abs(rr - 0.88) - 0.07), t = Math.max(0, Math.min(0.95, qx * dx + qy * dy));
-        const arrow = step(aa, -aa, Math.hypot(qx - dx * t, qy - dy * t) - 0.13);
-        col = pal.body.map((v, n) => v + (pal.cap[n] - v) * arrow); alpha = Math.max(ring, arrow);
-      } else {
-        const disc = step(1 + aa, 1 - aa, rr), shadow = 0.38 * step(1.5, 0.75, Math.hypot(qx - 0.22, qy - 0.28));
-        const nz = Math.sqrt(Math.max(0, 1 - rr * rr)), dif = Math.max(0, qx * lx + qy * ly + nz * lz);
-        const spec = Math.pow(Math.max(0, 2 * dif * nz - lz), 24), m = step(-0.12, 0.12, qx * dx + qy * dy - 0.18);
-        alpha = disc + shadow * (1 - disc);
-        const f = disc / Math.max(alpha, 1e-4);
-        col = pal.body.map((v, n) => ((v + (pal.cap[n] - v) * m) * (0.42 + 0.68 * dif) + 0.45 * spec) * f);
-      }
+      const disc = step(1 + aa, 1 - aa, rr), shadow = 0.38 * step(1.5, 0.75, Math.hypot(qx - 0.22, qy - 0.28));
+      const nz = Math.sqrt(Math.max(0, 1 - rr * rr)), dif = Math.max(0, qx * lx + qy * ly + nz * lz);
+      const spec = Math.pow(Math.max(0, 2 * dif * nz - lz), 24), m = step(-0.12, 0.12, qx * dx + qy * dy - 0.18);
+      alpha = disc + shadow * (1 - disc);
+      const f = disc / Math.max(alpha, 1e-4);
+      col = pal.body.map((v, n) => ((v + (pal.cap[n] - v) * m) * (0.42 + 0.68 * dif) + 0.45 * spec) * f);
       d.data[k] = 255 * col[0]; d.data[k + 1] = 255 * col[1]; d.data[k + 2] = 255 * col[2]; d.data[k + 3] = 255 * alpha;
     }
     g.putImageData(d, 0, 0);

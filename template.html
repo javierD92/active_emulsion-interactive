@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Active emulsion simulator</title>
-<meta name="claude:search" content="Live browser simulation of self-propelled particles in two liquids that demix. Sliders set particle activity, concentration, mixture composition and wetting strength while droplets, particles and domain size are animated.">
+<meta name="claude:search" content="Live browser simulation of self-propelled particles in two liquids that demix. Sliders set particle activity, concentration and mixture composition while droplets, particles and domain size are animated.">
 <!--KATEX-->
 <style>
 /* tokens; layout: simulation canvas beside a control column, chart and model below */
@@ -72,7 +72,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
       <span><i id="swa"></i>liquid the particles prefer</span>
       <span><i id="swb"></i>other liquid</span>
       <span><i id="swc"></i>swimming direction</span>
-      <label>Colours <select id="pal"><option value="ocean">Ocean</option><option value="ember">Ember</option><option value="paper">White and gray</option></select></label>
+      <label>Colours <select id="pal"><option value="ocean">Ocean</option><option value="ember">Ember</option></select></label>
     </div>
     <div id="warn" role="alert"></div>
   </section>
@@ -106,14 +106,8 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
       <div class="hint">Above zero there is more of the liquid the particles prefer. Restart to begin afresh at a new value.</div>
     </div>
 
-    <div class="ctl">
-      <label for="cpl"><span>Wetting strength, <span data-tex="c"></span></span><output id="ocpl"></output></label>
-      <input type="range" id="cpl" min="0.25" max="2" step="0.05">
-      <div class="hint">How strongly each particle holds on to its preferred liquid.</div>
-    </div>
-
     <div class="row">
-      <label>Initial state <select id="init"><option value="quench">mixed</option><option value="flat">already separated</option></select></label>
+      <label>Initial state <select id="init"><option value="quench">mixed</option><option value="flat">already separated</option><option value="saved">ordered droplets (128 × 128)</option></select></label>
       <label>System size <select id="size">
         <option value="64">64 × 64 (fastest)</option><option value="96">96 × 96</option><option value="128">128 × 128</option>
         <option value="192">192 × 192</option><option value="256">256 × 256</option><option value="384">384 × 384</option>
@@ -141,7 +135,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
   <div class="eq" data-tex="F_{\rm cpl}=\sum_{i=1}^{N_p} c\int d\mathbf r\,\psi_c(|\mathbf r-\mathbf r_i|)\left[\psi(\mathbf r)-\psi_0\right]^2" data-block></div>
   <p>The field and the particle positions and orientations then obey</p>
   <div class="eq" data-tex="\begin{gathered}\partial_t\psi=M\nabla^2\frac{\delta (F_{\rm BM}+F_{\rm cpl})}{\delta\psi}\\ \dot{\mathbf r}_i=v_a\hat{\mathbf n}_i+\gamma_t^{-1}\left(\mathbf f_i^{\rm cpl}+\mathbf f_i^{pp}\right)+\sqrt{2D_t}\,\boldsymbol\xi_i\\ \dot\varphi_i=\sqrt{2D_r}\,\eta_i\end{gathered}" data-block></div>
-  <p>Here <span data-tex="\sigma"></span> is the particle diameter (3.4 grid cells), <span data-tex="\psi_0=\sqrt{\tau/u}"></span>, <span data-tex="\tau=0.35"></span>, <span data-tex="u=0.5"></span>, <span data-tex="\kappa=M=1"></span>. The domain size is <span data-tex="R=2L_xL_y/N_{\times}"></span>, with <span data-tex="N_{\times}"></span> the number of sign changes of <span data-tex="\psi-\bar\psi"></span> between neighbouring grid points.</p>
+  <p>Here <span data-tex="\sigma"></span> is the particle diameter (3.4 grid cells), <span data-tex="\psi_0=\sqrt{\tau/u}"></span>, <span data-tex="\tau=0.35"></span>, <span data-tex="u=0.5"></span>, <span data-tex="\kappa=M=1"></span> and <span data-tex="c=1"></span>. The domain size is <span data-tex="R=2L_xL_y/N_{\times}"></span>, with <span data-tex="N_{\times}"></span> the number of sign changes of <span data-tex="\psi-\bar\psi"></span> between neighbouring grid points.</p>
   <h2>Reference</h2>
   <p>The model is that of J. Díaz and I. Pagonabarraga, <a href="https://doi.org/10.1103/PhysRevLett.134.098301" target="_blank" rel="noopener">Phys. Rev. Lett. <b>134</b>, 098301 (2025)</a>. This page uses a harmonic repulsion between particles and no thermal noise in the field, so its runs differ in detail from the published ones.</p>
 </section>
@@ -192,6 +186,10 @@ onmessage = e => {
 </script>
 
 <script>
+//STATE
+</script>
+
+<script>
 "use strict";
 const $ = id => document.getElementById(id);
 for (const el of document.querySelectorAll("[data-tex]")) {
@@ -203,6 +201,11 @@ const state = { Pe: 13, phip: 0.2, psimean: 0, sigma: 1, init: "quench", L: 128 
 const worker = new Worker(URL.createObjectURL(new Blob(
   [$("kernel").textContent, $("worker").textContent], { type: "text/javascript" })));
 
+/* stored ordered state, unpacked once */
+const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0)).buffer;
+const saved = { psi: Float32Array.from(new Int16Array(bytes(SAVED_STATE.psi)), v => v / 16384),
+                particles: new Float32Array(bytes(SAVED_STATE.particles)) };
+
 /* slider position <-> Pe: logarithmic above 1, linear below */
 const peOfPos = s => s < 100 ? s / 100 : Math.pow(10, (s - 100) / 450);
 const posOfPe = p => p < 1 ? p * 100 : 100 + 450 * Math.log10(p);
@@ -213,17 +216,18 @@ function labels() {
   $("ope").textContent = state.Pe.toFixed(state.Pe < 10 ? 1 : 0);
   $("ophi").textContent = state.phip.toFixed(2);
   $("opsi").textContent = state.psimean.toFixed(2);
-  $("ocpl").textContent = state.sigma.toFixed(2);
 }
 function controls() {
   $("pe").value = Math.round(posOfPe(state.Pe)); $("phi").value = state.phip;
-  $("psi").value = state.psimean; $("cpl").value = state.sigma;
+  $("psi").value = state.psimean;
   $("init").value = state.init; $("size").value = state.L;
   labels();
 }
 function restart() {
   history = []; marks = []; $("warn").textContent = renderer ? "" : "This browser cannot draw the animation.";
-  worker.postMessage({ type: "new", params: Object.assign({ seed: seed++ }, state) });
+  const params = Object.assign({ seed: seed++ }, state);
+  if (state.init === "saved") { params.saved = saved; state.L = params.L = SAVED_STATE.L; params.phip = state.phip = 0.2; params.psimean = state.psimean = 0; }
+  worker.postMessage({ type: "new", params });
   setRunning(true); controls();
 }
 function setRunning(on) {
@@ -238,9 +242,12 @@ function set(key, value) {
 $("pe").oninput = e => set("Pe", +peOfPos(+e.target.value).toPrecision(3));
 $("phi").oninput = e => set("phip", +e.target.value);
 $("psi").oninput = e => set("psimean", +e.target.value);
-$("cpl").oninput = e => set("sigma", +e.target.value);
 $("init").onchange = e => { state.init = e.target.value; scene(-1); restart(); };
-$("size").onchange = e => { state.L = +e.target.value; restart(); };
+$("size").onchange = e => {
+  state.L = +e.target.value;
+  if (state.init === "saved") { state.init = "quench"; scene(-1); }     /* the stored state exists on one grid only */
+  restart();
+};
 $("restart").onclick = restart;
 $("run").onclick = () => setRunning(!running);
 $("show").onchange = () => draw();
@@ -249,6 +256,7 @@ const SCENES = [
   ["Plain demixing", { Pe: 1, psimean: 0, init: "quench" }, "Slow swimmers. The two liquids separate and the domains keep growing."],
   ["Arrested demixing", { Pe: 13, psimean: 0, init: "quench" }, "The particles push back against surface tension and domain growth slows down."],
   ["Droplet emulsion", { Pe: 8, psimean: 0.2, init: "quench" }, "Droplets of similar size form in the liquid the particles prefer."],
+  ["Hexatic emulsion", { Pe: 10, psimean: 0, init: "saved" }, "Starts from droplets already arranged hexagonally, taken from a long run, on a 128 × 128 system. Raise the activity to melt the order."],
   ["Active stirring", { Pe: 40, psimean: 0, init: "quench" }, "Fast swimmers cross the interfaces, so domains keep breaking and reforming."],
   ["Breaking an interface", { Pe: 30, psimean: 0, init: "flat" }, "The liquids start separated. The particles roughen the interfaces and break off droplets. Allow a few minutes."]
 ];
@@ -258,7 +266,7 @@ function scene(k) {
 }
 SCENES.forEach(([name, values], k) => {
   const b = document.createElement("button"); b.textContent = name;
-  b.onclick = () => { Object.assign(state, { phip: 0.2, sigma: 1 }, values); scene(k); restart(); };
+  b.onclick = () => { Object.assign(state, { phip: 0.2 }, values); scene(k); restart(); };
   $("presets").appendChild(b);
 });
 
